@@ -37,6 +37,7 @@ void pre_compute(){
 
 
 
+// Cell values: 0 = street, 1 = wood building, 2 = concrete building, 3 = empty
 
 
 struct node{
@@ -86,37 +87,9 @@ void generate(int n, int m, double density, double wood_fraction, int seed){
 	}
 	
 	
-	ofstream out("dataset.csv");
-	
-	out << "layout_id,scenario_id,n,m,density,wood_fraction,root_x,root_y,wind_speed,wind_angle,mean_burned_fraction,mean_max_radius\n";
-	
-	out << layout_id << ","
-	    << scenario_id << ","
-	    << n << "," << m << ","
-	    << real_density << "," << real_wood_fraction << ","
-	    << root_x << "," << root_y << ","
-	    << wind_speed << "," << wind_angle << ","
-	    << mean_burned << "," << mean_radius << "\n";
-
-out.close();
-	
-	
 }
 
 
-// Cell values: 0 = street, 1 = wood building, 2 = concrete building, 3 = empty
- 
- 
-struct node{
-	int type;    // 0 = street, 1 = wood, 2 = concrete, 3 = empty
-    int burned;  // 0 = unburned, 1 = burning, 2 = burned out
-    int timer;   // remaining burning steps
-};
- 
- 
-vector<vector<node>>grid;
-//gen
- 
  
 struct SimResult {
     double burned_fraction;
@@ -173,13 +146,17 @@ SimResult simulate_radius(vector<vector<node>>grid,int root_x, int root_y, doubl
 	//we used some randomness
  
 	auto propagated=[&](int dir_idx,const node& target){//////
- 
+				///dir idx here is the index at the arrays dx,dy
 		double mat_factor = (target.type == 1) ? 1.0 : 0.3;
+			//material factor
 		double len = hypot((double)dx[dir_idx], (double)dy[dir_idx]);
+			//length
 		double align = (dx[dir_idx] * w_cos + dy[dir_idx] * w_sin) / len;
+			//aligning (depends on the directions of wind and propagation)
 		double p = base_p * mat_factor * (1.0 + wind_speed * align);
-		p = clamp(p, 0.0, 1.0);
-		return dist(rng) < p;	
+			
+		p = clamp(p, 0.0, 1.0);//value generated between 0 and 1
+		return dist(rng) < p;	///condition of burning
  
 	};
  
@@ -257,13 +234,78 @@ SimResult simulate_radius(vector<vector<node>>grid,int root_x, int root_y, doubl
 }
 
 
-void solve(int tc){
-	// //dbg:
-	 // cerr<<"at the test case no."<<tc<<" : \n";
-	
-	
-	
+void solve(int tc) {
+	ofstream out("dataset.csv");
+	out << "layout_id,scenario_id,n,m,real_density,real_wood_fraction,root_x,root_y,wind_speed,wind_angle,mean_burned_fraction,mean_max_radius\n";
+
+	int n = 40, m = 40;
+	int num_layouts = 30;
+	int scenarios_per_layout = 20;
+	int N = 50; // replaced with the pilot-study choice
+
+	mt19937_64 master_rng(12345);
+		//fixed seed to make the dataset reproducible
+	uniform_real_distribution<double> dens_dist(0.30, 0.85);
+	uniform_real_distribution<double> wood_dist(0.10, 0.90);
+	uniform_real_distribution<double> speed_dist(0.0, 1.0);
+	uniform_real_distribution<double> angle_dist(0.0, 2.0 * acos(-1.0));
+
+	int scenario_id = 0;
+
+	for (int layout_id = 0; layout_id < num_layouts; layout_id++) {
+		double target_density = dens_dist(master_rng);
+		double target_wood = wood_dist(master_rng);
+
+		generate(n, m, target_density, target_wood, (uint64_t)layout_id + 1);
+		if (buildings.empty()) continue;
+
+		// Compute actual density and wood fraction on the generated grid
+		int non_street = 0, wood_cnt = 0;
+		for (int i = 0; i < n; i++) {
+			for (int j = 0; j < m; j++) {
+				if (grid[i][j].type != 0) non_street++;
+				if (grid[i][j].type == 1) wood_cnt++;
+			}
+		}
+		double real_density = (double)buildings.size() / non_street;
+		double real_wood = (double)wood_cnt / buildings.size();
+
+		uniform_int_distribution<int> bld_dist(0, (int)buildings.size() - 1);
+				//to take a building and avoiding taking something that doesn't burn
+
+		for (int s = 0; s < scenarios_per_layout; s++) {
+			auto [root_x, root_y] = buildings[bld_dist(master_rng)];
+			double wind_speed = speed_dist(master_rng);
+			double wind_angle = angle_dist(master_rng);
+
+			double sum_burned = 0.0, sum_radius = 0.0;
+			
+			
+			for (int r = 0; r < N; r++) {
+				//Monte Carlo Averaging  (running alot of seeds to take results with confidence by avoiding noise of a single run)
+				uint64_t run_seed = (uint64_t)scenario_id * 100000ULL + r;
+				SimResult res = simulate_radius(grid, root_x, root_y, wind_speed, wind_angle, run_seed);
+				sum_burned += res.burned_fraction;
+				sum_radius += res.max_radius;
+					//we add to the sum to take the mean , as we take only the mean to represent the true risk
+			}
+
+			out << layout_id << ","
+			    << scenario_id << ","
+			    << n << "," << m << ","
+			    << real_density << "," << real_wood << ","
+			    << root_x << "," << root_y << ","
+			    << wind_speed << "," << wind_angle << ","
+			    << (sum_burned / N) << "," << (sum_radius / N) << "\n";
+
+			scenario_id++;
+		}
+	}
+
+	out.close();
+	cerr << "Generated " << scenario_id << " scenarios in dataset.csv\n";
 }
+
 
 signed main(){
 	ios::sync_with_stdio(0);cin.tie(0);
