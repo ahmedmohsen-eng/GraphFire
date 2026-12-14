@@ -235,6 +235,11 @@ SimResult simulate_radius(vector<vector<node>>grid,int root_x, int root_y, doubl
 
 
 void solve(int tc) {
+	
+	//
+	std::filesystem::create_directories("layouts");
+		
+	
 	ofstream out("dataset.csv");
 	out << "layout_id,scenario_id,n,m,real_density,real_wood_fraction,root_x,root_y,wind_speed,wind_angle,mean_burned_fraction,mean_max_radius\n";
 
@@ -270,6 +275,17 @@ void solve(int tc) {
 		double real_density = (double)buildings.size() / non_street;
 		double real_wood = (double)wood_cnt / buildings.size();
 
+		// Save the exact 40x40 grid for Python local feature extraction
+		ofstream grid_out("layouts/layout_" + to_string(layout_id) + ".txt");
+		for (int i = 0; i < n; i++) {
+			for (int j = 0; j < m; j++) {
+				grid_out << grid[i][j].type << (j + 1 == m ? "" : " ");
+			}
+			grid_out << "\n";
+		}
+		grid_out.close();
+		
+		
 		uniform_int_distribution<int> bld_dist(0, (int)buildings.size() - 1);
 				//to take a building and avoiding taking something that doesn't burn
 
